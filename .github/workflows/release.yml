@@ -4,9 +4,10 @@ name: release
 # uploads them to a DRAFT release of the public main repository LIUTod/scream-code (same version number as the
 # command line). Nothing is published: a maintainer checks the draft and publishes it by hand.
 #
-# Needs one secret in this repository (Settings → Secrets and variables → Actions):
-#   RELEASE_TOKEN — a fine-grained personal access token, resource owner LIUTod, repository access
-#                   "Only select repositories: LIUTod/scream-code", permission "Contents: Read and write".
+# With the secret RELEASE_TOKEN in this repository (Settings → Secrets and variables → Actions) — a fine-grained
+# personal access token, resource owner LIUTod, repository access "Only select repositories: LIUTod/scream-code",
+# permission "Contents: Read and write" — the installers go to the draft release. Without it, they are kept as
+# this run's artifacts for three days, for a maintainer to download and attach (gh run download).
 # The source is checked out with the read-only deploy key SOURCE_DEPLOY_KEY, as in ci.yml.
 #
 # Started by hand: gh workflow run release.yml -R LIUTod/scream-ci -f ref=main -f tag=v0.21.7
@@ -41,21 +42,26 @@ jobs:
     name: prepare the draft release
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      upload: ${{ steps.check.outputs.upload }}
     steps:
       - name: check the token and the tag, create the draft if missing
+        id: check
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           TAG: ${{ inputs.tag }}
           ATTACH_TO_PUBLISHED: ${{ inputs.attach_to_published }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::RELEASE_TOKEN is not set. Create a fine-grained personal access token (github.com → Settings → Developer settings → Fine-grained tokens): resource owner LIUTod, repository access 'Only select repositories: LIUTod/scream-code', permission 'Contents: Read and write'. Add it as the secret RELEASE_TOKEN in LIUTod/scream-ci → Settings → Secrets and variables → Actions."
-            exit 1
-          fi
           if ! echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
             echo "::error::The tag '$TAG' is not v<major>.<minor>.<patch>."
             exit 1
           fi
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::RELEASE_TOKEN is not set: the installers are kept as this run's artifacts (3 days) instead of going to the release. To upload directly, create a fine-grained token (resource owner LIUTod, only LIUTod/scream-code, Contents: Read and write) and add it as the secret RELEASE_TOKEN here."
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "upload=true" >> "$GITHUB_OUTPUT"
           if state=$(gh release view "$TAG" -R "$TARGET_REPO" --json isDraft -q .isDraft 2>/dev/null); then
             if [ "$state" != "true" ] && [ "$ATTACH_TO_PUBLISHED" != "true" ]; then
               echo "::error::The release $TAG on $TARGET_REPO is already published: its installers would show at once. Run again with attach_to_published to add them to it."
@@ -117,14 +123,26 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: node scripts/release-env.mjs "pnpm run build && pnpm exec electron-builder --config electron-builder.config.cjs ${{ matrix.target }} --publish never"
+      - name: keep the installers as this run's artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ runner.os }}
+          path: |
+            release/*.dmg
+            release/*.exe
+            release/*.AppImage
+            release/*.deb
+          retention-days: 3
+          if-no-files-found: error
       - name: upload to the draft release
+        if: needs.draft.outputs.upload == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           TAG: ${{ inputs.tag }}
         run: |
           shopt -s nullglob
-          files=(release/*.dmg release/*.zip release/*.exe release/*.AppImage release/*.deb release/*.blockmap release/latest*.yml)
+          files=(release/*.dmg release/*.exe release/*.AppImage release/*.deb)
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::No installers in release/."
             exit 1
