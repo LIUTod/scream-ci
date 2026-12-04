@@ -130,7 +130,6 @@ jobs:
           path: |
             release/*.dmg
             release/*.exe
-            release/*.AppImage
             release/*.deb
           retention-days: 3
           if-no-files-found: error
@@ -142,7 +141,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           shopt -s nullglob
-          files=(release/*.dmg release/*.exe release/*.AppImage release/*.deb)
+          files=(release/*.dmg release/*.exe release/*.deb)
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::No installers in release/."
             exit 1
