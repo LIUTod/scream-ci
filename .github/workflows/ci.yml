@@ -1,0 +1,77 @@
+name: ci
+
+# Builds and self-tests the private Scream desktop repository on Windows, Linux and macOS.
+# The code is checked out with a read-only deploy key (secret SOURCE_DEPLOY_KEY); nothing built is uploaded:
+# a run reports only whether each step passed. Started by hand (Actions → ci → Run workflow, or
+# `gh workflow run ci.yml -R LIUTod/scream-ci -f ref=<branch or commit>`).
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit of the source repository
+        required: true
+        default: main
+
+concurrency:
+  group: ci-${{ inputs.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: check, self-test and package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: LIUTod/scream-desktop
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Linux libraries for Electron and a virtual display
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libnss3 libasound2t64 libgbm1 libxss1 libnotify4
+      - run: pnpm install --frozen-lockfile
+      # Types, design tokens, unit tests.
+      - run: pnpm check
+      # Builds the app, starts it for real and drives every part of it with the made-up model.
+      - name: self-test
+        shell: bash
+        env:
+          SCREAM_SELFTEST_SHOW: '1'
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            SCREAM_SELFTEST_NO_SANDBOX=1 xvfb-run -a pnpm selftest
+          else
+            pnpm selftest
+          fi
+      # Package the app as users get it (unpacked folder, no installer), list what ships, and self-test it.
+      - name: package and self-test the packaged app
+        shell: bash
+        env:
+          SCREAM_SELFTEST_SHOW: '1'
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            pnpm exec electron-builder --config electron-builder.config.cjs --win --dir --x64
+            node scripts/selftest.mjs --app release/win-unpacked/Scream.exe
+          elif [ "$RUNNER_OS" = "Linux" ]; then
+            pnpm exec electron-builder --config electron-builder.config.cjs --linux --dir --x64
+            app=$(ls release/linux-unpacked/ | grep -i -E '^scream$|^scream-desktop$' | head -1)
+            SCREAM_SELFTEST_NO_SANDBOX=1 xvfb-run -a node scripts/selftest.mjs --app "release/linux-unpacked/$app"
+          else
+            pnpm exec electron-builder --config electron-builder.config.cjs --mac --dir
+            node scripts/selftest.mjs --app "$(ls -d release/mac*/Scream.app | head -1)/Contents/MacOS/Scream"
+          fi
