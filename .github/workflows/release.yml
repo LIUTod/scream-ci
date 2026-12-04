@@ -118,11 +118,28 @@ jobs:
       - run: pnpm check
       # The release build (no development tools, minified, asar and fuses), as the dist:* scripts make it; with
       # --publish never, so the packager never publishes on its own.
+      # macOS is signed with a Developer ID and notarized once the five secrets below are set in this repository
+      # (Settings → Secrets and variables → Actions; the source's docs/plans/12-打包和防逆向.md says how to get them).
+      # Until then every secret is empty: the packager then signs ad hoc (its config forces that without CSC_LINK),
+      # and users open the app with the installer script (install-mac.sh, uploaded below).
       - name: build the installers
         shell: bash
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: node scripts/release-env.mjs "pnpm run build && pnpm exec electron-builder --config electron-builder.config.cjs ${{ matrix.target }} --publish never"
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+        run: |
+          # Empty variables are taken away, so the packager does not read an empty CSC_LINK as a certificate; with
+          # no certificate it must not look for one in the runner's keychain either.
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then unset "$name"; fi
+          done
+          if [ -z "${CSC_LINK:-}" ]; then export CSC_IDENTITY_AUTO_DISCOVERY=false; fi
+          node scripts/release-env.mjs "pnpm run build && pnpm exec electron-builder --config electron-builder.config.cjs ${{ matrix.target }} --publish never"
+          # The macOS one-line installer goes with the release (one copy, from the macOS build).
+          if [ "$RUNNER_OS" = "macOS" ]; then cp scripts/install-mac.sh release/install-mac.sh; fi
       - name: keep the installers as this run's artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -131,6 +148,7 @@ jobs:
             release/*.dmg
             release/*.exe
             release/*.deb
+            release/install-mac.sh
           retention-days: 3
           if-no-files-found: error
       - name: upload to the draft release
@@ -141,7 +159,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           shopt -s nullglob
-          files=(release/*.dmg release/*.exe release/*.deb)
+          files=(release/*.dmg release/*.exe release/*.deb release/install-mac.sh)
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::No installers in release/."
             exit 1

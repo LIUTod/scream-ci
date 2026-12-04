@@ -29,3 +29,9 @@ the run stops unless `-f attach_to_published=true` is given, since the installer
 
 The installers are not signed with a developer certificate yet: macOS asks to confirm opening an app from an
 unidentified developer, and Windows SmartScreen warns before the first start.
+
+macOS: each release also carries `install-mac.sh`, a one-line installer that opens the app without the
+Gatekeeper block (`curl -fsSL https://github.com/LIUTod/scream-code/releases/latest/download/install-mac.sh | bash`).
+The mac build is signed with a Developer ID and notarized once the secrets `CSC_LINK`, `CSC_KEY_PASSWORD`,
+`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` are set in this repository; until then it is
+signed ad hoc.
