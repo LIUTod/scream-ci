@@ -66,12 +66,12 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
             pnpm exec electron-builder --config electron-builder.config.cjs --win --dir --x64
-            node scripts/selftest.mjs --app release/win-unpacked/Scream.exe
+            node scripts/selftest.mjs --app "release/win-unpacked/SC CODE.exe"
           elif [ "$RUNNER_OS" = "Linux" ]; then
             pnpm exec electron-builder --config electron-builder.config.cjs --linux --dir --x64
-            app=$(ls release/linux-unpacked/ | grep -i -E '^scream$|^scream-desktop$' | head -1)
-            SCREAM_SELFTEST_NO_SANDBOX=1 xvfb-run -a node scripts/selftest.mjs --app "release/linux-unpacked/$app"
+            SCREAM_SELFTEST_NO_SANDBOX=1 xvfb-run -a node scripts/selftest.mjs --app release/linux-unpacked/scream
           else
             pnpm exec electron-builder --config electron-builder.config.cjs --mac --dir
-            node scripts/selftest.mjs --app "$(ls -d release/mac*/Scream.app | head -1)/Contents/MacOS/Scream"
+            app=$(ls -d release/mac*/"SC CODE.app" | head -1)
+            node scripts/selftest.mjs --app "$app/Contents/MacOS/SC CODE"
           fi
